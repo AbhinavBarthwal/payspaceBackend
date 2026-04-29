@@ -44,7 +44,7 @@ public class WalletService {
 
     @Transactional
     @CacheEvict(value = "walletBalance", key = "#walletId")
-    public void addFunds(Long walletId, BigDecimal amount) {
+    public void addFunds(Long walletId, BigDecimal amount, String category) {
         Wallet wallet = walletRepository.findById(walletId)
                 .orElseThrow(() -> new RuntimeException("Wallet not found"));
 
@@ -52,14 +52,16 @@ public class WalletService {
         walletRepository.save(wallet);
 
         String type = amount.compareTo(BigDecimal.ZERO) >= 0 ? "CREDIT" : "DEBIT";
-        String category = amount.compareTo(BigDecimal.ZERO) >= 0 ? "Top Up" : "Savings";
+        String resolvedCategory = (category != null && !category.isBlank())
+                ? category
+                : (amount.compareTo(BigDecimal.ZERO) >= 0 ? "Top Up" : "Savings");
         String description = amount.compareTo(BigDecimal.ZERO) >= 0 ? "Funds added to wallet" : "Funds moved to savings jar";
 
         transactionRepository.save(Transaction.builder()
                 .wallet(wallet)
                 .amount(amount.abs())
                 .type(type)
-                .category(category)
+                .category(resolvedCategory)
                 .description(description)
                 .timestamp(LocalDateTime.now())
                 .balanceAfter(wallet.getBalance())
@@ -78,7 +80,7 @@ public class WalletService {
     @Transactional(isolation = Isolation.SERIALIZABLE)
     @CacheEvict(value = "walletBalance", allEntries = true)
     public FraudDetectionService.FraudResult transferFunds(
-            Long senderWalletId, String receiverEmail, BigDecimal amount, String note) {
+            Long senderWalletId, String receiverEmail, BigDecimal amount, String note, String category) {
 
         Wallet senderWallet = walletRepository.findById(senderWalletId)
                 .orElseThrow(() -> new RuntimeException("Sender wallet not found"));
@@ -101,6 +103,8 @@ public class WalletService {
             throw new RuntimeException("Insufficient balance");
         }
 
+        String resolvedCategory = (category != null && !category.isBlank()) ? category : "Peer Transfer";
+
         senderWallet.setBalance(senderWallet.getBalance().subtract(amount));
         walletRepository.save(senderWallet);
 
@@ -108,7 +112,7 @@ public class WalletService {
                 .wallet(senderWallet)
                 .amount(amount)
                 .type("DEBIT")
-                .category("Peer Transfer")
+                .category(resolvedCategory)
                 .description(note != null && !note.isBlank() ? note : "Transfer to " + receiverEmail)
                 .counterpartyEmail(receiverEmail)
                 .timestamp(LocalDateTime.now())
@@ -122,7 +126,7 @@ public class WalletService {
                 .wallet(receiverWallet)
                 .amount(amount)
                 .type("CREDIT")
-                .category("Peer Transfer")
+                .category(resolvedCategory)
                 .description("Transfer from " + senderEmail)
                 .counterpartyEmail(senderEmail)
                 .timestamp(LocalDateTime.now())
@@ -132,7 +136,7 @@ public class WalletService {
         // Record for velocity tracking AFTER commit
         fraudDetectionService.recordTransaction(senderEmail, receiverEmail);
 
-        return fraud; // return so controller can surface any flags to the client
+        return fraud;
     }
 
     // ─── history ─────────────────────────────────────────────────────────────

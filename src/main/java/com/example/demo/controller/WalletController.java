@@ -43,8 +43,7 @@ public class WalletController {
     @PostMapping("/add-funds")
     public ResponseEntity<?> addFunds(@RequestBody AddFundsRequest request) {
         var user = userRepository.findByEmail(currentEmail()).orElseThrow();
-        walletService.addFunds(user.getWallet().getId(), request.getAmount());
-        // return refreshed balance
+        walletService.addFunds(user.getWallet().getId(), request.getAmount(), request.getCategory());
         var fresh = userRepository.findByEmail(currentEmail()).orElseThrow();
         return ResponseEntity.ok(Map.of(
                 "message",    "Funds added successfully",
@@ -65,7 +64,8 @@ public class WalletController {
                     user.getWallet().getId(),
                     request.getReceiverEmail(),
                     request.getAmount(),
-                    request.getNote()
+                    request.getNote(),
+                    request.getCategory()
             );
             // Reload wallet after transfer
             var fresh = userRepository.findByEmail(email).orElseThrow();
